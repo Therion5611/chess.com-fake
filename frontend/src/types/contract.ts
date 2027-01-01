@@ -16,10 +16,17 @@ export type EndReason =
   | 'draw_agreement'
   | 'abandoned';
 
+export interface SideTimeControl {
+  initialMs: number;
+  incrementMs: number;
+}
+
 export interface TimeControl {
   initialMs: number;
   incrementMs: number;
   label: string;
+  white?: SideTimeControl;
+  black?: SideTimeControl;
 }
 
 export interface MoveInput {

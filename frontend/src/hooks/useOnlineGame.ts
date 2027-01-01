@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess, type Move, type Square } from 'chess.js';
 import { emitWithAck, getSocket } from '../services/socketClient';
+import {
+  cancelPendingGameEndSound,
+  playGameEndSound,
+  playMoveSound,
+  playSound,
+} from '../services/soundService';
+import {
+  fromContractTimeControl,
+  isUnlimitedClockConfig,
+} from './useChessClock';
 import type {
   ApiError,
   ClockState,
@@ -251,24 +261,46 @@ export function useOnlineGame(): UseOnlineGameResult {
 
   const pendingMoveRef = useRef<boolean>(false);
   const activeSessionRoomRef = useRef<string | null>(initialSession.roomCode);
+  const activeJoinInProgressRef = useRef<boolean>(false);
+  const gameStartSoundPlayedRef = useRef<boolean>(false);
+  const gameEndSoundPlayedRef = useRef<boolean>(false);
+  const tenSecondsPlayedRef = useRef<boolean>(false);
+  const lastSoundedMoveKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingGameEndSound();
+    };
+  }, []);
 
   const clearSelection = useCallback(() => {
     setSelectedSquare(null);
     setLegalTargetSquares({});
   }, []);
 
-  const syncChessFromFen = useCallback((fen: string, history: MoveRecord[]) => {
-    const nextGame = new Chess();
-    try {
-      nextGame.load(fen);
-    } catch {
-      // Retain default starting position if FEN is malformed.
-    }
-    chessRef.current = nextGame;
-    setBoardFen(nextGame.fen());
-    setLastMove(extractLastMove(history));
-    setCheckInfo(deriveCheckInfo(nextGame));
-  }, []);
+  const syncChessFromFen = useCallback(
+    (
+      fen: string,
+      history: MoveRecord[],
+    ): { isCheck: boolean; isCheckmate: boolean } => {
+      const nextGame = new Chess();
+      try {
+        nextGame.load(fen);
+      } catch {
+        // Retain default starting position if FEN is malformed.
+      }
+      chessRef.current = nextGame;
+      setBoardFen(nextGame.fen());
+      setLastMove(extractLastMove(history));
+      const nextCheckInfo = deriveCheckInfo(nextGame);
+      setCheckInfo(nextCheckInfo);
+      return {
+        isCheck: nextCheckInfo.isCheck,
+        isCheckmate: nextGame.isCheckmate(),
+      };
+    },
+    [],
+  );
 
   const syncClockAnchor = useCallback((nextClock: ClockState, force = false) => {
     const prev = clockAnchorRef.current;
@@ -289,11 +321,61 @@ export function useOnlineGame(): UseOnlineGameResult {
   }, []);
 
   const applyRoomSnapshot = useCallback(
-    (snapshot: RoomSnapshot, explicitColor?: Color) => {
+    (
+      snapshot: RoomSnapshot,
+      explicitColor?: Color,
+      options?: { isReclaim?: boolean; isFreshJoin?: boolean },
+    ) => {
       const prevRoom = roomRef.current;
       const prevColor = myColorRef.current;
       const resolvedColor =
         explicitColor ?? resolveAssignedColor(snapshot, playerId) ?? prevColor;
+
+      const isDifferentRoom = !prevRoom || prevRoom.roomCode !== snapshot.roomCode;
+      const isWaitingToActive =
+        !isDifferentRoom &&
+        prevRoom.status === 'waiting' &&
+        snapshot.status === 'active';
+      const isRematchToActive =
+        !isDifferentRoom &&
+        prevRoom.status === 'finished' &&
+        snapshot.status === 'active';
+
+      if (isDifferentRoom) {
+        cancelPendingGameEndSound();
+        gameStartSoundPlayedRef.current = false;
+        gameEndSoundPlayedRef.current = snapshot.status === 'finished';
+        tenSecondsPlayedRef.current = false;
+        lastSoundedMoveKeyRef.current = null;
+      }
+
+      if (isRematchToActive) {
+        cancelPendingGameEndSound();
+        gameStartSoundPlayedRef.current = false;
+        gameEndSoundPlayedRef.current = false;
+        tenSecondsPlayedRef.current = false;
+        lastSoundedMoveKeyRef.current = null;
+      }
+
+      if (isWaitingToActive || isRematchToActive) {
+        if (!gameStartSoundPlayedRef.current) {
+          gameStartSoundPlayedRef.current = true;
+          playSound('game-start');
+        }
+      } else if (
+        isDifferentRoom &&
+        !options?.isReclaim &&
+        (options?.isFreshJoin || activeJoinInProgressRef.current) &&
+        snapshot.status === 'active' &&
+        snapshot.history.length === 0
+      ) {
+        if (!gameStartSoundPlayedRef.current) {
+          gameStartSoundPlayedRef.current = true;
+          playSound('game-start');
+        }
+      } else if (options?.isReclaim && snapshot.status === 'active') {
+        gameStartSoundPlayedRef.current = true;
+      }
 
       roomRef.current = snapshot;
       setRoom(snapshot);
@@ -350,7 +432,7 @@ export function useOnlineGame(): UseOnlineGameResult {
       if (
         !anchor ||
         !currentRoom ||
-        currentRoom.timeControl.initialMs <= 0 ||
+        isUnlimitedClockConfig(fromContractTimeControl(currentRoom.timeControl)) ||
         currentRoom.status !== 'active' ||
         !anchor.running ||
         anchor.activeColor === null
@@ -372,6 +454,20 @@ export function useOnlineGame(): UseOnlineGameResult {
         whiteMs: nextWhiteMs,
         blackMs: nextBlackMs,
       });
+
+      const activeMyColor = myColorRef.current;
+      if (activeMyColor !== null && anchor.activeColor === activeMyColor) {
+        const myRemainingMs =
+          activeMyColor === 'w' ? nextWhiteMs : nextBlackMs;
+        if (
+          !tenSecondsPlayedRef.current &&
+          myRemainingMs > 0 &&
+          myRemainingMs < 10_000
+        ) {
+          tenSecondsPlayedRef.current = true;
+          playSound('tenseconds');
+        }
+      }
     }, 100);
 
     return () => {
@@ -389,7 +485,9 @@ export function useOnlineGame(): UseOnlineGameResult {
       });
 
       if (res.ok) {
-        applyRoomSnapshot(res.data.room, res.data.assignedColor);
+        applyRoomSnapshot(res.data.room, res.data.assignedColor, {
+          isReclaim: true,
+        });
         setErrorMessage(null);
         return;
       }
@@ -442,36 +540,59 @@ export function useOnlineGame(): UseOnlineGameResult {
     };
 
     const handleGameMoved = (event: GameMovedEvent) => {
-      let nextHistory: MoveRecord[] = [];
+      const currentRoom = roomRef.current;
+      if (!currentRoom) {
+        return;
+      }
 
-      setRoom((prev) => {
-        if (!prev) {
-          return prev;
-        }
-        const tail = prev.history[prev.history.length - 1];
-        const isDuplicate =
-          tail !== undefined &&
-          tail.uci === event.move.uci &&
-          tail.fenAfter === event.move.fenAfter;
-        nextHistory = isDuplicate ? prev.history : [...prev.history, event.move];
+      const tail = currentRoom.history[currentRoom.history.length - 1];
+      const isDuplicate =
+        tail !== undefined &&
+        tail.uci === event.move.uci &&
+        tail.fenAfter === event.move.fenAfter;
+      const nextHistory = isDuplicate
+        ? currentRoom.history
+        : [...currentRoom.history, event.move];
 
-        const updated: RoomSnapshot = {
-          ...prev,
-          fen: event.fen,
-          pgn: event.pgn,
-          turn: event.turn,
-          clock: event.clock,
-          history: nextHistory,
-          drawOfferFrom: null,
-        };
-        roomRef.current = updated;
-        return updated;
-      });
+      const updated: RoomSnapshot = {
+        ...currentRoom,
+        fen: event.fen,
+        pgn: event.pgn,
+        turn: event.turn,
+        clock: event.clock,
+        history: nextHistory,
+        drawOfferFrom: null,
+      };
+      roomRef.current = updated;
+      setRoom(updated);
 
-      syncChessFromFen(event.fen, nextHistory);
+      const positionFlags = syncChessFromFen(event.fen, nextHistory);
       syncClockAnchor(event.clock);
       clearSelection();
       setPendingPromotion(null);
+
+      const moveKey = `${currentRoom.roomCode}:${event.move.moveNumber}:${event.move.color}:${event.move.uci}:${event.fen}`;
+      if (!isDuplicate && lastSoundedMoveKeyRef.current !== moveKey) {
+        lastSoundedMoveKeyRef.current = moveKey;
+        const activeMyColor = myColorRef.current;
+        const isOpponentMove =
+          activeMyColor !== null && event.move.color !== activeMyColor;
+        const playerWon =
+          positionFlags.isCheckmate && activeMyColor !== null
+            ? event.move.color === activeMyColor
+            : undefined;
+        const scheduledEnd = playMoveSound({
+          san: event.move.san,
+          uci: event.move.uci,
+          isCheck: positionFlags.isCheck,
+          isCheckmate: positionFlags.isCheckmate,
+          isOpponentMove,
+          playerWon,
+        });
+        if (scheduledEnd) {
+          gameEndSoundPlayedRef.current = true;
+        }
+      }
     };
 
     const handleClockSync = (clock: ClockState) => {
@@ -487,6 +608,9 @@ export function useOnlineGame(): UseOnlineGameResult {
     };
 
     const handleDrawOffered = (event: GameDrawOfferedEvent) => {
+      if (myColorRef.current !== null && event.from !== myColorRef.current) {
+        playSound('draw-offer');
+      }
       setRoom((prev) => {
         if (!prev) {
           return prev;
@@ -497,7 +621,10 @@ export function useOnlineGame(): UseOnlineGameResult {
       });
     };
 
-    const handleDrawDeclined = (_event: GameDrawDeclinedEvent) => {
+    const handleDrawDeclined = (event: GameDrawDeclinedEvent) => {
+      if (myColorRef.current !== null && event.by !== myColorRef.current) {
+        playSound('decline');
+      }
       setRoom((prev) => {
         if (!prev) {
           return prev;
@@ -509,32 +636,38 @@ export function useOnlineGame(): UseOnlineGameResult {
     };
 
     const handleGameOver = (event: GameOverEvent) => {
-      let currentHistory: MoveRecord[] = [];
+      const currentRoom = roomRef.current;
+      if (!currentRoom) {
+        return;
+      }
 
-      setRoom((prev) => {
-        if (!prev) {
-          return prev;
-        }
-        currentHistory = prev.history;
-        const updated: RoomSnapshot = {
-          ...prev,
-          status: 'finished',
-          result: event.result,
-          endReason: event.endReason,
-          fen: event.fen,
-          pgn: event.pgn,
-          clock: event.clock,
-          savedGameId: event.savedGameId,
-          drawOfferFrom: null,
-        };
-        roomRef.current = updated;
-        return updated;
-      });
+      const updated: RoomSnapshot = {
+        ...currentRoom,
+        status: 'finished',
+        result: event.result,
+        endReason: event.endReason,
+        fen: event.fen,
+        pgn: event.pgn,
+        clock: event.clock,
+        savedGameId: event.savedGameId,
+        drawOfferFrom: null,
+      };
+      roomRef.current = updated;
+      setRoom(updated);
 
-      syncChessFromFen(event.fen, currentHistory);
+      syncChessFromFen(event.fen, currentRoom.history);
       syncClockAnchor(event.clock, true);
       clearSelection();
       setPendingPromotion(null);
+
+      if (!gameEndSoundPlayedRef.current) {
+        gameEndSoundPlayedRef.current = true;
+        playGameEndSound({
+          result: event.result,
+          endReason: event.endReason,
+          humanColor: myColorRef.current,
+        });
+      }
     };
 
     const handlePlayerConnection = (event: PlayerConnectionEvent) => {
@@ -646,6 +779,7 @@ export function useOnlineGame(): UseOnlineGameResult {
       setPlayerName(cleanName);
       setErrorMessage(null);
       setIsBusy(true);
+      activeJoinInProgressRef.current = true;
 
       try {
         const res = await emitWithAck<'room:join', RoomJoinAck>('room:join', {
@@ -659,9 +793,12 @@ export function useOnlineGame(): UseOnlineGameResult {
           return false;
         }
 
-        applyRoomSnapshot(res.data.room, res.data.assignedColor);
+        applyRoomSnapshot(res.data.room, res.data.assignedColor, {
+          isFreshJoin: true,
+        });
         return true;
       } finally {
+        activeJoinInProgressRef.current = false;
         setIsBusy(false);
       }
     },
@@ -669,6 +806,12 @@ export function useOnlineGame(): UseOnlineGameResult {
   );
 
   const leaveRoom = useCallback(async () => {
+    cancelPendingGameEndSound();
+    gameStartSoundPlayedRef.current = false;
+    gameEndSoundPlayedRef.current = false;
+    tenSecondsPlayedRef.current = false;
+    lastSoundedMoveKeyRef.current = null;
+
     const currentRoom = roomRef.current;
     activeSessionRoomRef.current = null;
     saveOnlineSession({

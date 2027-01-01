@@ -39,10 +39,17 @@ export type EndReason =
   | 'draw_agreement'
   | 'abandoned';
 
+export interface SideTimeControl {
+  initialMs: number;    // 0 when unlimited (both sides 0); 1000..10800000 for custom
+  incrementMs: number;  // 0..300000 ms, added after each legal move
+}
+
 export interface TimeControl {
-  initialMs: number;    // 0 means unlimited ("No Clock")
-  incrementMs: number;  // Added after each legal move
-  label: string;        // e.g., "3+0", "3+2", "5+0", "10+0", "15+10", "Unlimited"
+  initialMs: number;    // Base initialMs (white.initialMs for symmetric/preset; 0 when unlimited)
+  incrementMs: number;  // Base incrementMs (white.incrementMs for symmetric/preset; 0 when unlimited)
+  label: string;        // e.g., "1+0", "3+2", "10+0", "Unlimited", or "Custom (0:10+1 / 0:30+5)"
+  white?: SideTimeControl; // Optional per-side override for custom asymmetric games
+  black?: SideTimeControl; // Optional per-side override for custom asymmetric games
 }
 
 export interface MoveInput {

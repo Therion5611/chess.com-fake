@@ -54,6 +54,22 @@ export interface LocalClockView {
   selectedClockConfig: LocalClockConfig;
 }
 
+export interface CommittedMoveInfo {
+  move: MoveRecord;
+  flags: string;
+  isCheck: boolean;
+  isCheckmate: boolean;
+  status: GameStatus;
+  result: GameResult;
+  endReason: EndReason | null;
+}
+
+export interface GameTimeoutInfo {
+  flaggedColor: Color;
+  result: GameResult;
+  endReason: EndReason;
+}
+
 export interface UseLocalGameOptions {
   /** Locks human board interaction (e.g. during bot's turn). */
   boardLocked?: boolean;
@@ -67,8 +83,14 @@ export interface UseLocalGameOptions {
   initialOrientation?: 'white' | 'black';
   /** Invoked before undo executes (e.g. to stop an active bot search). */
   onBeforeUndo?: () => void;
+  /** Invoked after undo completes with restored clock balances. */
+  onAfterUndo?: (restoredClock: { whiteMs: number; blackMs: number }) => void;
   /** Invoked before reset executes (e.g. to stop an active bot search). */
   onBeforeReset?: () => void;
+  /** Invoked immediately after a legal move is committed. */
+  onMoveCommitted?: (info: CommittedMoveInfo) => void;
+  /** Invoked when a game ends by timeout. */
+  onGameTimeout?: (info: GameTimeoutInfo) => void;
   /** Invoked immediately when a game transitions to finished (including timeout). */
   onGameFinished?: () => void;
 }
@@ -215,10 +237,19 @@ export function useLocalGame(options: UseLocalGameOptions = {}): UseLocalGameRes
     canUndoOverride,
     initialOrientation = 'white',
     onBeforeUndo,
+    onAfterUndo,
     onBeforeReset,
+    onMoveCommitted,
+    onGameTimeout,
     onGameFinished,
   } = options;
 
+  const onAfterUndoRef = useRef(onAfterUndo);
+  onAfterUndoRef.current = onAfterUndo;
+  const onMoveCommittedRef = useRef(onMoveCommitted);
+  onMoveCommittedRef.current = onMoveCommitted;
+  const onGameTimeoutRef = useRef(onGameTimeout);
+  onGameTimeoutRef.current = onGameTimeout;
   const onGameFinishedRef = useRef(onGameFinished);
   onGameFinishedRef.current = onGameFinished;
 
@@ -269,6 +300,11 @@ export function useLocalGame(options: UseLocalGameOptions = {}): UseLocalGameRes
       result,
       endReason: 'timeout',
     }));
+    onGameTimeoutRef.current?.({
+      flaggedColor,
+      result,
+      endReason: 'timeout',
+    });
     onGameFinishedRef.current?.();
   }, []);
 
@@ -341,6 +377,15 @@ export function useLocalGame(options: UseLocalGameOptions = {}): UseLocalGameRes
         setLegalTargetSquares({});
         setPendingPromotion(null);
         setErrorMessage(null);
+        onMoveCommittedRef.current?.({
+          move: record,
+          flags: moveResult.flags,
+          isCheck: nextSnapshot.isCheck,
+          isCheckmate: nextSnapshot.endReason === 'checkmate',
+          status: nextSnapshot.status,
+          result: nextSnapshot.result,
+          endReason: nextSnapshot.endReason,
+        });
         if (nextSnapshot.status === 'finished') {
           onGameFinishedRef.current?.();
         }
@@ -599,6 +644,10 @@ export function useLocalGame(options: UseLocalGameOptions = {}): UseLocalGameRes
     } else {
       clock.resetClock(activeClockConfig);
     }
+    onAfterUndoRef.current?.({
+      whiteMs: restoredClock ? restoredClock.whiteMs : activeClockConfig.white.initialMs,
+      blackMs: restoredClock ? restoredClock.blackMs : activeClockConfig.black.initialMs,
+    });
   }, [activeClockConfig, clock, onBeforeUndo, pendingPromotion, undoPlies]);
 
   const flipBoard = useCallback(() => {

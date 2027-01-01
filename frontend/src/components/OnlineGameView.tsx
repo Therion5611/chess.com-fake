@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { createSymmetricClockConfig } from '../hooks/useChessClock';
+import {
+  fromContractTimeControl,
+  isUnlimitedClockConfig,
+} from '../hooks/useChessClock';
 import { useOnlineGame } from '../hooks/useOnlineGame';
 import type { Color } from '../types';
 import { formatGameStatus } from '../utils/gameStatus';
@@ -75,7 +78,8 @@ export function OnlineGameView() {
   const { room, myColor } = online;
   const topColor: Color = online.orientation === 'white' ? 'b' : 'w';
   const bottomColor: Color = online.orientation === 'white' ? 'w' : 'b';
-  const isUnlimited = room.timeControl.initialMs <= 0;
+  const clockConfig = fromContractTimeControl(room.timeControl);
+  const isUnlimited = isUnlimitedClockConfig(clockConfig);
   const isBoardDisabled =
     room.status !== 'active' ||
     myColor === null ||
@@ -111,8 +115,6 @@ export function OnlineGameView() {
     room.drawOfferFrom !== null &&
     myColor !== null &&
     room.drawOfferFrom === myColor;
-
-  const clockConfig = createSymmetricClockConfig(room.timeControl);
 
   const handleCopyRoomCode = async () => {
     const ok = await copyCodeToClipboard(room.roomCode);
@@ -197,6 +199,12 @@ export function OnlineGameView() {
             >
               {codeCopied ? 'Copied!' : 'Copy Code'}
             </button>
+          </div>
+
+          <div className="room-tc-row">
+            <span className="room-tc-pill" title="Room time control">
+              {room.timeControl.label}
+            </span>
           </div>
 
           {room.status === 'waiting' && (

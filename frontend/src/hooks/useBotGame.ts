@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BotColorChoice } from '../components/BotSetupPanel';
+import {
+  cancelPendingGameEndSound,
+  playGameEndSound,
+  playMoveSound,
+  playSound,
+} from '../services/soundService';
 import type { Color } from '../types';
 import {
   DEFAULT_BOT_ELO,
@@ -53,6 +59,12 @@ export function useBotGame(): UseBotGameResult {
   const [activeElo, setActiveElo] = useState<number>(DEFAULT_BOT_ELO);
   const [gameId, setGameId] = useState(1);
 
+  const activeHumanColorRef = useRef<Color>(activeHumanColor);
+  activeHumanColorRef.current = activeHumanColor;
+  const gameStartPlayedRef = useRef(false);
+  const gameEndPlayedRef = useRef(false);
+  const tenSecondsPlayedRef = useRef(false);
+
   const engine = useStockfish({ enabled: true });
 
   const botColor: Color = activeHumanColor === 'w' ? 'b' : 'w';
@@ -61,6 +73,12 @@ export function useBotGame(): UseBotGameResult {
   stopSearchRef.current = engine.stopSearch;
 
   const isSetupBoardLocked = phase === 'setup' && selectedColorChoice !== 'w';
+
+  useEffect(() => {
+    return () => {
+      cancelPendingGameEndSound();
+    };
+  }, []);
 
   const game = useLocalGame({
     boardLocked:
@@ -71,7 +89,58 @@ export function useBotGame(): UseBotGameResult {
     undoPlies: 2,
     initialOrientation: 'white',
     onBeforeUndo: () => stopSearchRef.current(),
+    onAfterUndo: ({ whiteMs, blackMs }) => {
+      const human = activeHumanColorRef.current;
+      const humanMs = human === 'w' ? whiteMs : blackMs;
+      if (humanMs >= 10_000) {
+        tenSecondsPlayedRef.current = false;
+      }
+    },
     onBeforeReset: () => stopSearchRef.current(),
+    onMoveCommitted: ({
+      move,
+      flags,
+      isCheck,
+      isCheckmate,
+      status,
+      result,
+      endReason,
+    }) => {
+      if (!gameStartPlayedRef.current) {
+        gameStartPlayedRef.current = true;
+        playSound('game-start');
+      }
+
+      const human = activeHumanColorRef.current;
+      const isOpponentMove = move.color !== human;
+      const playerWon = isCheckmate ? move.color === human : undefined;
+      const scheduledEnd = playMoveSound({
+        san: move.san,
+        uci: move.uci,
+        flags,
+        isCheck,
+        isCheckmate,
+        isOpponentMove,
+        playerWon,
+      });
+
+      if (scheduledEnd) {
+        gameEndPlayedRef.current = true;
+      } else if (status === 'finished' && !gameEndPlayedRef.current) {
+        gameEndPlayedRef.current = true;
+        playGameEndSound({ result, endReason, humanColor: human });
+      }
+    },
+    onGameTimeout: ({ result, endReason }) => {
+      if (!gameEndPlayedRef.current) {
+        gameEndPlayedRef.current = true;
+        playGameEndSound({
+          result,
+          endReason,
+          humanColor: activeHumanColorRef.current,
+        });
+      }
+    },
     onGameFinished: () => {
       stopSearchRef.current();
       setPhase('finished');
@@ -92,6 +161,35 @@ export function useBotGame(): UseBotGameResult {
       setPhase('finished');
     }
   }, [game.status, phase]);
+
+  const isActiveUnlimited = isUnlimitedClockConfig(game.clock.activeClockConfig);
+  useEffect(() => {
+    if (
+      phase !== 'playing' ||
+      game.status === 'finished' ||
+      isActiveUnlimited ||
+      !game.clock.running ||
+      game.clock.activeColor !== activeHumanColor
+    ) {
+      return;
+    }
+
+    const humanRemainingMs =
+      activeHumanColor === 'w' ? game.clock.whiteMs : game.clock.blackMs;
+    if (!tenSecondsPlayedRef.current && humanRemainingMs > 0 && humanRemainingMs < 10_000) {
+      tenSecondsPlayedRef.current = true;
+      playSound('tenseconds');
+    }
+  }, [
+    activeHumanColor,
+    game.clock.activeColor,
+    game.clock.blackMs,
+    game.clock.running,
+    game.clock.whiteMs,
+    game.status,
+    isActiveUnlimited,
+    phase,
+  ]);
 
   const isBotTurn =
     phase === 'playing' && game.status !== 'finished' && game.turn === botColor;
@@ -213,13 +311,17 @@ export function useBotGame(): UseBotGameResult {
       setSelectedColorChoice(choice);
 
       if (choice === 'w') {
+        activeHumanColorRef.current = 'w';
         setActiveHumanColor('w');
         game.setBoardOrientation('white');
       } else if (choice === 'b') {
+        activeHumanColorRef.current = 'b';
         setActiveHumanColor('b');
         game.setBoardOrientation('black');
       } else {
-        setActiveHumanColor(game.orientation === 'black' ? 'b' : 'w');
+        const nextColor = game.orientation === 'black' ? 'b' : 'w';
+        activeHumanColorRef.current = nextColor;
+        setActiveHumanColor(nextColor);
       }
     },
     [game, phase],
@@ -244,27 +346,41 @@ export function useBotGame(): UseBotGameResult {
     }
 
     const resolved = resolveColorChoice(selectedColorChoice);
+    activeHumanColorRef.current = resolved;
     setActiveHumanColor(resolved);
     setActiveElo(selectedElo);
     game.setBoardOrientation(resolved === 'w' ? 'white' : 'black');
+    if (!gameStartPlayedRef.current) {
+      gameStartPlayedRef.current = true;
+      playSound('game-start');
+    }
     setPhase('playing');
     setGameId((id) => id + 1);
   }, [game, phase, selectedColorChoice, selectedElo]);
 
   const resetBotGame = useCallback(() => {
+    cancelPendingGameEndSound();
+    gameStartPlayedRef.current = false;
+    gameEndPlayedRef.current = false;
+    tenSecondsPlayedRef.current = false;
+
     engine.newEngineGame();
     game.resetGame();
     setPhase('setup');
     setActiveElo(selectedElo);
 
     if (selectedColorChoice === 'w') {
+      activeHumanColorRef.current = 'w';
       setActiveHumanColor('w');
       game.setBoardOrientation('white');
     } else if (selectedColorChoice === 'b') {
+      activeHumanColorRef.current = 'b';
       setActiveHumanColor('b');
       game.setBoardOrientation('black');
     } else {
-      setActiveHumanColor(game.orientation === 'black' ? 'b' : 'w');
+      const nextColor = game.orientation === 'black' ? 'b' : 'w';
+      activeHumanColorRef.current = nextColor;
+      setActiveHumanColor(nextColor);
     }
 
     setGameId((id) => id + 1);

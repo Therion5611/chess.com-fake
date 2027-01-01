@@ -90,6 +90,20 @@ function validateSideDraft(
     };
   }
 
+  if (totalInitialSec > 10_800) {
+    return {
+      ok: false,
+      error: `${sideLabel} initial time cannot exceed 180 minutes.`,
+    };
+  }
+
+  if (inc > 300) {
+    return {
+      ok: false,
+      error: `${sideLabel} increment cannot exceed 300 seconds.`,
+    };
+  }
+
   return {
     ok: true,
     side: {

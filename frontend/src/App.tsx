@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BotGameView, LocalGameView, OnlineGameView } from './components';
-import { checkHealth } from './services/apiClient';
-import type { HealthResponse } from './types';
+import { useSoundMuted } from './services/soundService';
 
 type ActiveMode = 'local' | 'bot' | 'online';
-
-interface HealthState {
-  status: 'loading' | 'ok' | 'error';
-  data: HealthResponse | null;
-  errorMessage: string | null;
-}
 
 interface NavItem {
   id: ActiveMode | 'replay';
@@ -26,43 +19,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export function App() {
   const [activeMode, setActiveMode] = useState<ActiveMode>('local');
-  const [health, setHealth] = useState<HealthState>({
-    status: 'loading',
-    data: null,
-    errorMessage: null,
-  });
-
-  const loadHealth = useCallback(async (signal?: AbortSignal) => {
-    setHealth((prev) => ({
-      ...prev,
-      status: 'loading',
-      errorMessage: null,
-    }));
-
-    try {
-      const data = await checkHealth(signal);
-      if (signal?.aborted) return;
-      setHealth({
-        status: 'ok',
-        data,
-        errorMessage: null,
-      });
-    } catch (err) {
-      if (signal?.aborted) return;
-      const message = err instanceof Error ? err.message : 'Offline';
-      setHealth({
-        status: 'error',
-        data: null,
-        errorMessage: message,
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadHealth(controller.signal);
-    return () => controller.abort();
-  }, [loadHealth]);
+  const { muted, toggleMuted } = useSoundMuted();
 
   return (
     <div className="app-layout">
@@ -113,26 +70,50 @@ export function App() {
           </nav>
         </div>
 
-        <button
-          type="button"
-          className="health-badge"
-          onClick={() => void loadHealth()}
-          disabled={health.status === 'loading'}
-          title={
-            health.status === 'ok' && health.data
-              ? `Connected (${health.data.storage}) — click to refresh`
-              : health.errorMessage ?? 'Checking backend health'
-          }
-        >
-          <span className={`status-dot ${health.status}`} aria-hidden="true" />
-          <span className="health-badge-text">
-            {health.status === 'loading'
-              ? 'API: Checking...'
-              : health.status === 'ok' && health.data
-                ? `API: ${health.data.storage}`
-                : 'API: Offline'}
-          </span>
-        </button>
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className={`sound-toggle-btn ${muted ? 'is-muted' : ''}`}
+            onClick={toggleMuted}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+            title={muted ? 'Unmute sounds' : 'Mute sounds'}
+            aria-pressed={muted}
+          >
+            {muted ? (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            ) : (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+          </button>
+        </div>
       </aside>
 
       {activeMode === 'online' ? (

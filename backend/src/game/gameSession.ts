@@ -8,8 +8,23 @@ import type {
   GameResult,
   MoveInput,
   MoveRecord,
+  SideTimeControl,
   TimeControl,
 } from '../types/index.js';
+
+export function resolveSideTimeControl(tc: TimeControl, color: Color): SideTimeControl {
+  const side = color === 'w' ? tc.white : tc.black;
+  return side
+    ? { initialMs: side.initialMs, incrementMs: side.incrementMs }
+    : { initialMs: tc.initialMs, incrementMs: tc.incrementMs };
+}
+
+export function isUnlimitedTimeControl(tc: TimeControl): boolean {
+  return (
+    resolveSideTimeControl(tc, 'w').initialMs <= 0 &&
+    resolveSideTimeControl(tc, 'b').initialMs <= 0
+  );
+}
 
 export interface MakeMoveSuccess {
   ok: true;
@@ -91,15 +106,21 @@ export class GameSession {
       initialMs: timeControl.initialMs,
       incrementMs: timeControl.incrementMs,
       label: timeControl.label,
+      ...(timeControl.white ? { white: { ...timeControl.white } } : {}),
+      ...(timeControl.black ? { black: { ...timeControl.black } } : {}),
     };
     this.chess = new Chess();
-    const initial = this.isTimed() ? this.timeControl.initialMs : 0;
-    this.whiteMs = initial;
-    this.blackMs = initial;
+    if (this.isTimed()) {
+      this.whiteMs = resolveSideTimeControl(this.timeControl, 'w').initialMs;
+      this.blackMs = resolveSideTimeControl(this.timeControl, 'b').initialMs;
+    } else {
+      this.whiteMs = 0;
+      this.blackMs = 0;
+    }
   }
 
   public isTimed(): boolean {
-    return this.timeControl.initialMs > 0;
+    return !isUnlimitedTimeControl(this.timeControl);
   }
 
   public isRunning(): boolean {
@@ -111,7 +132,13 @@ export class GameSession {
   }
 
   public getTimeControl(): TimeControl {
-    return { ...this.timeControl };
+    return {
+      initialMs: this.timeControl.initialMs,
+      incrementMs: this.timeControl.incrementMs,
+      label: this.timeControl.label,
+      ...(this.timeControl.white ? { white: { ...this.timeControl.white } } : {}),
+      ...(this.timeControl.black ? { black: { ...this.timeControl.black } } : {}),
+    };
   }
 
   public getTurn(): Color {
@@ -297,17 +324,13 @@ export class GameSession {
       this.endReason = naturalEnd.endReason;
       this.stopClock();
     } else if (this.isTimed()) {
-      if (!this.running) {
-        // Clock stays paused until White completes their first legal move
-        this.running = true;
-        this.activeColor = this.getTurn();
-        this.lastTickAtMs = now;
-      } else {
-        const updatedMs = Math.max(0, remainingAfterElapsed) + this.timeControl.incrementMs;
-        this.setClockMs(playerColor, updatedMs);
-        this.activeColor = this.getTurn();
-        this.lastTickAtMs = now;
-      }
+      // Apply the moving side's increment on every legal move (including White's move 1)
+      const incrementMs = resolveSideTimeControl(this.timeControl, playerColor).incrementMs;
+      const updatedMs = Math.max(0, remainingAfterElapsed) + incrementMs;
+      this.setClockMs(playerColor, updatedMs);
+      this.running = true;
+      this.activeColor = this.getTurn();
+      this.lastTickAtMs = now;
     }
 
     const clock = this.getClockState(now);
@@ -365,9 +388,13 @@ export class GameSession {
   public resetForRematch(): void {
     this.chess = new Chess();
     this.history = [];
-    const initial = this.isTimed() ? this.timeControl.initialMs : 0;
-    this.whiteMs = initial;
-    this.blackMs = initial;
+    if (this.isTimed()) {
+      this.whiteMs = resolveSideTimeControl(this.timeControl, 'w').initialMs;
+      this.blackMs = resolveSideTimeControl(this.timeControl, 'b').initialMs;
+    } else {
+      this.whiteMs = 0;
+      this.blackMs = 0;
+    }
     this.activeColor = null;
     this.running = false;
     this.lastTickAtMs = null;

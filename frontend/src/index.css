@@ -146,55 +146,36 @@ body,
   color: var(--text-muted);
 }
 
-.health-badge {
-  width: 100%;
+.sidebar-footer {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.5rem 0.7rem;
+  justify-content: flex-start;
+  padding: 0 0.2rem;
+}
+
+.sound-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
   border-radius: 0.5rem;
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 0.78rem;
-  font-weight: 600;
   cursor: pointer;
-  text-align: left;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.health-badge:hover:not(:disabled) {
+.sound-toggle-btn:hover {
   border-color: #545049;
   color: var(--text-primary);
 }
 
-.health-badge:disabled {
-  cursor: wait;
-}
-
-.health-badge-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.status-dot.ok {
-  background-color: var(--status-ok);
-  box-shadow: 0 0 8px rgba(129, 182, 76, 0.55);
-}
-
-.status-dot.loading {
-  background-color: var(--status-warn);
-}
-
-.status-dot.error {
-  background-color: var(--status-err);
+.sound-toggle-btn.is-muted {
+  color: var(--text-muted);
 }
 
 /* Center Board Stage */
@@ -1207,6 +1188,30 @@ body,
   color: var(--text-primary);
 }
 
+.room-tc-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.room-tc-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  background-color: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-control-embedded {
+  gap: 0.45rem;
+}
+
 .waiting-badge {
   display: inline-flex;
   align-items: center;
@@ -1328,8 +1333,9 @@ body,
     font-size: 0.84rem;
   }
 
-  .health-badge {
+  .sidebar-footer {
     width: auto;
+    padding: 0;
   }
 
   .board-stage {

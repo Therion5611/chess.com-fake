@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { TIME_CONTROL_GROUPS } from '../hooks/useChessClock';
+import {
+  createSymmetricClockConfig,
+  toContractTimeControl,
+  type LocalClockConfig,
+} from '../hooks/useChessClock';
 import type { Color, TimeControl } from '../types';
+import { TimeControlPanel } from './TimeControlPanel';
 
 type PreferredColor = Color | 'random';
 
@@ -24,11 +29,10 @@ const COLOR_OPTIONS: Array<{ id: PreferredColor; label: string }> = [
   { id: 'random', label: 'Random' },
 ];
 
-const DEFAULT_ONLINE_TIME_CONTROL: TimeControl = {
-  initialMs: 300_000,
-  incrementMs: 0,
-  label: '5+0',
-};
+const DEFAULT_ONLINE_CLOCK_CONFIG: LocalClockConfig = createSymmetricClockConfig(
+  { initialMs: 300_000, incrementMs: 0, label: '5+0' },
+  'preset',
+);
 
 /**
  * Online multiplayer lobby card for creating or joining a 6-character room.
@@ -43,20 +47,21 @@ export function RoomLobby({
   onJoinRoom,
 }: RoomLobbyProps) {
   const [preferredColor, setPreferredColor] = useState<PreferredColor>('random');
-  const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControl>(
-    DEFAULT_ONLINE_TIME_CONTROL,
+  const [selectedClockConfig, setSelectedClockConfig] = useState<LocalClockConfig>(
+    DEFAULT_ONLINE_CLOCK_CONFIG,
   );
+  const [isTimeControlValid, setIsTimeControlValid] = useState(true);
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
   const handleCreateSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isBusy) {
+    if (isBusy || !isTimeControlValid) {
       return;
     }
     await onCreateRoom({
       name: playerName,
       preferredColor,
-      timeControl: selectedTimeControl,
+      timeControl: toContractTimeControl(selectedClockConfig),
     });
   };
 
@@ -135,38 +140,18 @@ export function RoomLobby({
               </div>
             </div>
 
-            <div className="bot-setup-group">
-              <span className="bot-setup-label">Time Control</span>
-              <div className="time-control-groups">
-                {TIME_CONTROL_GROUPS.map((group) => (
-                  <div key={group.category} className="time-control-group">
-                    <span className="time-control-category">{group.category}</span>
-                    <div className="time-control-pills">
-                      {group.presets.map((preset) => {
-                        const isSelected = selectedTimeControl.label === preset.label;
-                        return (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            className={`preset-pill ${isSelected ? 'is-selected' : ''}`}
-                            disabled={isBusy}
-                            aria-pressed={isSelected}
-                            onClick={() => setSelectedTimeControl(preset)}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <TimeControlPanel
+              embedded
+              selectedClockConfig={selectedClockConfig}
+              canChangeTimeControlNow={!isBusy}
+              onSelectClockConfig={setSelectedClockConfig}
+              onValidationChange={setIsTimeControlValid}
+            />
 
             <button
               type="submit"
               className="btn-primary lobby-submit-btn"
-              disabled={isBusy}
+              disabled={isBusy || !isTimeControlValid}
             >
               {isBusy ? 'Connecting...' : 'Create Room'}
             </button>

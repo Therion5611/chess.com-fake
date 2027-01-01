@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isUnlimitedClockConfig } from '../hooks/useChessClock';
 import { useLocalGame } from '../hooks/useLocalGame';
+import {
+  cancelPendingGameEndSound,
+  playGameEndSound,
+  playMoveSound,
+  playSound,
+} from '../services/soundService';
 import type { Color } from '../types';
 import { formatGameStatus } from '../utils/gameStatus';
 import { ChessBoardView } from './ChessBoardView';
@@ -16,8 +22,60 @@ type LocalGamePhase = 'setup' | 'playing' | 'finished';
  * Uses setup -> playing -> finished flow while allowing White to start directly on move 1.
  */
 export function LocalGameView() {
-  const game = useLocalGame();
+  const gameStartPlayedRef = useRef(false);
+  const gameEndPlayedRef = useRef(false);
+  const tenSecondsPlayedRef = useRef(false);
+
+  const game = useLocalGame({
+    onMoveCommitted: ({
+      move,
+      flags,
+      isCheck,
+      isCheckmate,
+      status,
+      result,
+      endReason,
+    }) => {
+      if (!gameStartPlayedRef.current) {
+        gameStartPlayedRef.current = true;
+        playSound('game-start');
+      }
+
+      const scheduledEnd = playMoveSound({
+        san: move.san,
+        uci: move.uci,
+        flags,
+        isCheck,
+        isCheckmate,
+        isOpponentMove: false,
+      });
+
+      if (scheduledEnd) {
+        gameEndPlayedRef.current = true;
+      } else if (status === 'finished' && !gameEndPlayedRef.current) {
+        gameEndPlayedRef.current = true;
+        playGameEndSound({ result, endReason, humanColor: null });
+      }
+    },
+    onGameTimeout: ({ result, endReason }) => {
+      if (!gameEndPlayedRef.current) {
+        gameEndPlayedRef.current = true;
+        playGameEndSound({ result, endReason, humanColor: null });
+      }
+    },
+    onAfterUndo: ({ whiteMs, blackMs }) => {
+      if (whiteMs >= 10_000 && blackMs >= 10_000) {
+        tenSecondsPlayedRef.current = false;
+      }
+    },
+  });
   const [phase, setPhase] = useState<LocalGamePhase>('setup');
+
+  useEffect(() => {
+    return () => {
+      cancelPendingGameEndSound();
+    };
+  }, []);
 
   useEffect(() => {
     if (game.status === 'finished') {
@@ -31,6 +89,33 @@ export function LocalGameView() {
   const bottomColor: Color = game.orientation === 'white' ? 'w' : 'b';
   const isBoardDisabled = game.status === 'finished' || game.pendingPromotion !== null;
   const isUnlimited = isUnlimitedClockConfig(game.clock.activeClockConfig);
+
+  useEffect(() => {
+    if (
+      phase !== 'playing' ||
+      game.status === 'finished' ||
+      isUnlimited ||
+      !game.clock.running ||
+      game.clock.activeColor === null
+    ) {
+      return;
+    }
+
+    const activeRemainingMs =
+      game.clock.activeColor === 'w' ? game.clock.whiteMs : game.clock.blackMs;
+    if (!tenSecondsPlayedRef.current && activeRemainingMs > 0 && activeRemainingMs < 10_000) {
+      tenSecondsPlayedRef.current = true;
+      playSound('tenseconds');
+    }
+  }, [
+    game.clock.activeColor,
+    game.clock.blackMs,
+    game.clock.running,
+    game.clock.whiteMs,
+    game.status,
+    isUnlimited,
+    phase,
+  ]);
 
   const finishedBanner =
     game.status === 'finished'
@@ -47,11 +132,19 @@ export function LocalGameView() {
 
   const handleStartGame = () => {
     if (phase === 'setup') {
+      if (!gameStartPlayedRef.current) {
+        gameStartPlayedRef.current = true;
+        playSound('game-start');
+      }
       setPhase('playing');
     }
   };
 
   const handleNewGame = () => {
+    cancelPendingGameEndSound();
+    gameStartPlayedRef.current = false;
+    gameEndPlayedRef.current = false;
+    tenSecondsPlayedRef.current = false;
     game.resetGame();
     setPhase('setup');
   };

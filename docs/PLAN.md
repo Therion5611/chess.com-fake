@@ -80,6 +80,7 @@ chess-clone/
    - **NO** `"No moves played yet."` placeholder text inside the empty move list box.
 3. **Clean `PlayerBar` & `Clock`:**
    - **NO** `"Local Player"`, `"Playing White/Black"`, `"Stockfish WASM"`, `"Powered by..."`, `"Engine Ready"`, or `"Skill X"` labels in player-facing UI. (Keep GPL-3.0 attribution in code comments, `Copying.txt`, and `README.md`.)
+   - **NO** technical backend status badges (such as `API: json` / `API: Offline`) in the user-facing UI (keep `GET /api/health` on the backend strictly for diagnostics).
    - **NO** `• Turn` / `Turn` pill badge on `PlayerBar` (rely solely on the active green border/highlight on the bar and clock box).
    - `Clock` displays **only time digits** (e.g., `02:33`, `0:09.4`) — **NO** `RUNNING`, `PAUSED`, or `READY` caption underneath; communicate active and low-time (`< 10s`) states via border/color styling.
    - **Hide the `∞ / UNLIMITED` clock box completely** whenever No Clock / Unlimited is active (render clocks only for timed games).

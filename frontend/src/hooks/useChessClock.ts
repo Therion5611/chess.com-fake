@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Color, TimeControl } from '../types';
+import type { Color, SideTimeControl, TimeControl } from '../types';
 
-export interface SideTimeControl {
-  initialMs: number;
-  incrementMs: number;
-}
+export type { SideTimeControl };
 
 export interface LocalClockConfig {
   mode: 'unlimited' | 'preset' | 'custom';
@@ -81,6 +78,60 @@ export function isSymmetricClockConfig(config: LocalClockConfig): boolean {
 
 export function isUnlimitedClockConfig(config: LocalClockConfig): boolean {
   return config.white.initialMs <= 0 && config.black.initialMs <= 0;
+}
+
+export function toContractTimeControl(config: LocalClockConfig): TimeControl {
+  if (isUnlimitedClockConfig(config)) {
+    return {
+      initialMs: 0,
+      incrementMs: 0,
+      label: 'Unlimited',
+    };
+  }
+
+  if (isSymmetricClockConfig(config)) {
+    return {
+      initialMs: config.white.initialMs,
+      incrementMs: config.white.incrementMs,
+      label: config.label,
+    };
+  }
+
+  return {
+    initialMs: config.white.initialMs,
+    incrementMs: config.white.incrementMs,
+    label: config.label,
+    white: { ...config.white },
+    black: { ...config.black },
+  };
+}
+
+export function fromContractTimeControl(tc: TimeControl): LocalClockConfig {
+  const white: SideTimeControl = tc.white
+    ? { initialMs: tc.white.initialMs, incrementMs: tc.white.incrementMs }
+    : { initialMs: tc.initialMs, incrementMs: tc.incrementMs };
+  const black: SideTimeControl = tc.black
+    ? { initialMs: tc.black.initialMs, incrementMs: tc.black.incrementMs }
+    : { initialMs: tc.initialMs, incrementMs: tc.incrementMs };
+
+  if (white.initialMs <= 0 && black.initialMs <= 0) {
+    return {
+      mode: 'unlimited',
+      label: tc.label || 'Unlimited',
+      white: { initialMs: 0, incrementMs: 0 },
+      black: { initialMs: 0, incrementMs: 0 },
+    };
+  }
+
+  const isAsymmetric =
+    white.initialMs !== black.initialMs || white.incrementMs !== black.incrementMs;
+
+  return {
+    mode: isAsymmetric ? 'custom' : 'preset',
+    label: tc.label,
+    white,
+    black,
+  };
 }
 
 export const DEFAULT_TIME_CONTROL: TimeControl = UNLIMITED_TIME_CONTROL;

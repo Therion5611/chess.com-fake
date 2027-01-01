@@ -4,10 +4,10 @@ Append-only log maintained by Main Orchestrator ONLY (concise English).
 Subagents must NOT edit this file directly; they report status to the Main Orchestrator.
 
 ## Current State
-- **Phase:** MS4 complete (awaiting user 2-tab playtest & MS5 approval)
-- **Active Milestone:** None (MS4 DONE + Unified UI & UX Rules applied)
-- **Blockers:** None
-- **Next Step:** User playtests MS4 Online (2 tabs) + unified Local/Bot UI, then authorizes MS5 (Save & Replay Finished Games)
+- **Phase:** MS4.2 complete (ready to commit MS4/MS4.1/MS4.2 & start MS5)
+- **Active Milestone:** None (MS4.2 DONE)
+- **Blockers:** None (`draw-offer.mp3` still missing in `frontend/public/sounds/` — handled silently)
+- **Next Step:** User playtests MS4.2 (badge removal, Local sound fix, Online Custom/Bullet clocks), commits, and authorizes MS5
 
 ## Status Tags
 `PENDING` | `IN_PROGRESS` | `BLOCKED` | `REVIEW` | `DONE`
@@ -44,3 +44,10 @@ Subagents must NOT edit this file directly; they report status to the Main Orche
 | 2027-01-01 | MS4 | chess-backend | Built `gameSession.ts`, `roomManager.ts`, `socketHandler.ts` (6-char codes, authoritative `chess.js` + UTC clock, 60s reconnect grace, resign/draw/rematch) + smoke tests | `backend/src/*` | DONE |
 | 2027-01-01 | MS4 | chess-frontend | Applied unified UI & UX Rules across Local/Bot/shared components and built Online mode (`socketClient.ts`, `useOnlineGame.ts`, `RoomLobby`, `OnlineGameView`, `sessionStorage`) | `frontend/src/*` | DONE |
 | 2027-01-01 | MS4 | Main Orchestrator | Inspected key files, verified `backend` build + `/api/health` (port 3099) and `frontend` build (196ms, 0 errors); contract untouched | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS4.1 | Main Orchestrator | Delegated local MP3 sound effects (`soundService.ts`, icon-only mute toggle, wiring across Local/Bot/Online) to `chess-frontend`; noted `draw-offer.mp3` missing in `public/sounds/` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS4.1 | chess-frontend | Created `soundService.ts` (preload/clone, `localStorage` mute, silent error handling, no Web Audio fallback), icon-only mute button, and wired cues across Local/Bot/Online | `frontend/src/*` | DONE |
+| 2027-01-01 | MS4.1 | Main Orchestrator | Inspected `soundService.ts` & `App.tsx`, verified `frontend` build (181ms, 0 errors) & 12/13 MP3s in `dist/sounds/` (`draw-offer.mp3` missing) | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS4.2 | Main Orchestrator | Updated `docs/PLAN.md` (no `API: json` badge) and `docs/API_CONTRACT.md` (optional `white`/`black` on `TimeControl`); delegated backend custom clocks to `chess-backend` and badge removal + Local sound fix + Online custom clocks to `chess-frontend` | `docs/PLAN.md`, `docs/API_CONTRACT.md`, `backend/`, `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS4.2 | chess-backend | Extended `contract.ts`, `roomManager.ts`, and `gameSession.ts` with validated per-side custom clocks (`1000..10800000ms` / `0..300000ms`) & rematch swap preservation + 12-case validation smoke tests | `backend/src/*` | DONE |
+| 2027-01-01 | MS4.2 | chess-frontend | Removed `API: json` badge & health polling, fixed Local audio autoplay/unloaded-clone issue in `soundService.ts` (decoded MP3 buffers + gesture unlock), and integrated `TimeControlPanel` (Bullet + Custom) in `RoomLobby` | `frontend/src/*` | DONE |
+| 2027-01-01 | MS4.2 | Main Orchestrator | Verified `soundService.ts` plays MP3s only (no synth), both builds pass (`backend` `tsc`, `frontend` 191ms), and `RoomManager` asymmetric custom clock smoke test passes (`MS4.2_OK`) | `docs/PROGRESS.md` | DONE |

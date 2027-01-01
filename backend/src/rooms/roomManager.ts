@@ -10,6 +10,7 @@ import type {
   PromotionPiece,
   RoomPlayer,
   RoomSnapshot,
+  SideTimeControl,
   TimeControl,
 } from '../types/index.js';
 
@@ -18,6 +19,11 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;
 const MAX_PLAYER_NAME_LENGTH = 32;
 const MAX_PLAYER_ID_LENGTH = 128;
+const MIN_INITIAL_MS = 1_000;
+const MAX_INITIAL_MS = 10_800_000; // 180 minutes
+const MIN_INCREMENT_MS = 0;
+const MAX_INCREMENT_MS = 300_000; // 5 minutes
+const MAX_TIME_CONTROL_LABEL_LENGTH = 48;
 const DEFAULT_DISCONNECT_GRACE_MS = 60_000;
 const DEFAULT_CLOCK_SYNC_INTERVAL_MS = 1_000;
 const SQUARE_REGEX = /^[a-h][1-8]$/;
@@ -143,39 +149,219 @@ function validatePlayerId(playerId: unknown): string | null {
   return trimmed;
 }
 
-function validateTimeControl(tc: unknown): TimeControl | null {
-  if (!tc || typeof tc !== 'object') {
-    return null;
+function isNonNegativeInt(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= 0
+  );
+}
+
+function formatSideShort(side: SideTimeControl): string {
+  const totalSec = Math.floor(side.initialMs / 1_000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const incSec =
+    side.incrementMs % 1_000 === 0
+      ? String(side.incrementMs / 1_000)
+      : (side.incrementMs / 1_000).toFixed(1);
+  return `${mins}:${String(secs).padStart(2, '0')}+${incSec}`;
+}
+
+function buildFallbackTimeControlLabel(
+  white: SideTimeControl,
+  black: SideTimeControl
+): string {
+  const isSymmetric =
+    white.initialMs === black.initialMs && white.incrementMs === black.incrementMs;
+  if (isSymmetric) {
+    if (white.initialMs % 60_000 === 0 && white.incrementMs % 1_000 === 0) {
+      return `${white.initialMs / 60_000}+${white.incrementMs / 1_000}`;
+    }
+    return `Custom (${formatSideShort(white)})`;
+  }
+  return `Custom (${formatSideShort(white)} / ${formatSideShort(black)})`;
+}
+
+function sanitizeTimeControlLabel(
+  rawLabel: unknown,
+  white: SideTimeControl,
+  black: SideTimeControl
+): string {
+  if (typeof rawLabel === 'string') {
+    const cleaned = rawLabel.replace(/[\r\n\t]+/g, ' ').trim();
+    if (cleaned.length > 0) {
+      return cleaned.slice(0, MAX_TIME_CONTROL_LABEL_LENGTH);
+    }
+  }
+  return buildFallbackTimeControlLabel(white, black).slice(
+    0,
+    MAX_TIME_CONTROL_LABEL_LENGTH
+  );
+}
+
+function parseSideTimeControl(
+  raw: unknown,
+  sideName: string
+): { ok: true; value: SideTimeControl } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, message: `${sideName} time control must be an object.` };
+  }
+  const candidate = raw as Record<string, unknown>;
+  const { initialMs, incrementMs } = candidate;
+
+  if (!isNonNegativeInt(initialMs) || !isNonNegativeInt(incrementMs)) {
+    return {
+      ok: false,
+      message: `${sideName} initialMs and incrementMs must be non-negative integers.`,
+    };
+  }
+
+  return { ok: true, value: { initialMs, incrementMs } };
+}
+
+function validateTimedSideBounds(
+  side: SideTimeControl,
+  sideName: string
+): string | null {
+  if (side.initialMs < MIN_INITIAL_MS || side.initialMs > MAX_INITIAL_MS) {
+    return `${sideName} initialMs must be an integer between ${MIN_INITIAL_MS} and ${MAX_INITIAL_MS} ms.`;
+  }
+  if (side.incrementMs < MIN_INCREMENT_MS || side.incrementMs > MAX_INCREMENT_MS) {
+    return `${sideName} incrementMs must be an integer between ${MIN_INCREMENT_MS} and ${MAX_INCREMENT_MS} ms.`;
+  }
+  return null;
+}
+
+function validateTimeControl(
+  tc: unknown
+): { ok: true; value: TimeControl } | { ok: false; message: string } {
+  if (!tc || typeof tc !== 'object' || Array.isArray(tc)) {
+    return { ok: false, message: 'timeControl must be an object.' };
   }
   const candidate = tc as Record<string, unknown>;
-  const { initialMs, incrementMs, label } = candidate;
+  const { initialMs, incrementMs, label, white, black } = candidate;
 
-  if (
-    typeof initialMs !== 'number' ||
-    !Number.isFinite(initialMs) ||
-    !Number.isInteger(initialMs) ||
-    initialMs < 0
-  ) {
-    return null;
+  if (!isNonNegativeInt(initialMs) || !isNonNegativeInt(incrementMs)) {
+    return {
+      ok: false,
+      message: 'timeControl initialMs and incrementMs must be non-negative integers.',
+    };
   }
 
-  if (
-    typeof incrementMs !== 'number' ||
-    !Number.isFinite(incrementMs) ||
-    !Number.isInteger(incrementMs) ||
-    incrementMs < 0
-  ) {
-    return null;
+  const hasWhite = white !== undefined;
+  const hasBlack = black !== undefined;
+
+  if (hasWhite !== hasBlack) {
+    return {
+      ok: false,
+      message:
+        'Both white and black time controls must be provided for custom per-side clocks.',
+    };
   }
 
-  if (typeof label !== 'string' || label.trim().length === 0 || label.trim().length > 32) {
-    return null;
+  if (hasWhite && hasBlack) {
+    const parsedWhite = parseSideTimeControl(white, 'white');
+    if (!parsedWhite.ok) {
+      return parsedWhite;
+    }
+    const parsedBlack = parseSideTimeControl(black, 'black');
+    if (!parsedBlack.ok) {
+      return parsedBlack;
+    }
+
+    const w = parsedWhite.value;
+    const b = parsedBlack.value;
+
+    const whiteIsZero = w.initialMs === 0 && w.incrementMs === 0;
+    const blackIsZero = b.initialMs === 0 && b.incrementMs === 0;
+
+    if (whiteIsZero && blackIsZero) {
+      if (initialMs !== 0 || incrementMs !== 0) {
+        return {
+          ok: false,
+          message:
+            'Unlimited side time controls require base initialMs and incrementMs to be 0.',
+        };
+      }
+      return {
+        ok: true,
+        value: { initialMs: 0, incrementMs: 0, label: 'Unlimited' },
+      };
+    }
+
+    if (w.initialMs === 0 || b.initialMs === 0) {
+      return {
+        ok: false,
+        message: 'Cannot mix unlimited (0 ms) and timed side time controls.',
+      };
+    }
+
+    const whiteBoundErr = validateTimedSideBounds(w, 'white');
+    if (whiteBoundErr) {
+      return { ok: false, message: whiteBoundErr };
+    }
+    const blackBoundErr = validateTimedSideBounds(b, 'black');
+    if (blackBoundErr) {
+      return { ok: false, message: blackBoundErr };
+    }
+
+    const normalizedLabel = sanitizeTimeControlLabel(label, w, b);
+    const isSymmetric =
+      w.initialMs === b.initialMs && w.incrementMs === b.incrementMs;
+
+    if (isSymmetric) {
+      return {
+        ok: true,
+        value: {
+          initialMs: w.initialMs,
+          incrementMs: w.incrementMs,
+          label: normalizedLabel,
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      value: {
+        initialMs: w.initialMs,
+        incrementMs: w.incrementMs,
+        label: normalizedLabel,
+        white: { initialMs: w.initialMs, incrementMs: w.incrementMs },
+        black: { initialMs: b.initialMs, incrementMs: b.incrementMs },
+      },
+    };
+  }
+
+  // Symmetric preset or custom (no white/black overrides)
+  if (initialMs === 0 && incrementMs === 0) {
+    return {
+      ok: true,
+      value: { initialMs: 0, incrementMs: 0, label: 'Unlimited' },
+    };
+  }
+
+  if (initialMs === 0) {
+    return {
+      ok: false,
+      message: 'Unlimited time control (initialMs: 0) cannot have a positive incrementMs.',
+    };
+  }
+
+  const symmetricSide: SideTimeControl = { initialMs, incrementMs };
+  const boundErr = validateTimedSideBounds(symmetricSide, 'timeControl');
+  if (boundErr) {
+    return { ok: false, message: boundErr };
   }
 
   return {
-    initialMs,
-    incrementMs,
-    label: label.trim(),
+    ok: true,
+    value: {
+      initialMs,
+      incrementMs,
+      label: sanitizeTimeControlLabel(label, symmetricSide, symmetricSide),
+    },
   };
 }
 
@@ -313,13 +499,14 @@ export class RoomManager {
       };
     }
 
-    const timeControl = validateTimeControl(raw.timeControl);
-    if (!timeControl) {
+    const timeControlResult = validateTimeControl(raw.timeControl);
+    if (!timeControlResult.ok) {
       return {
         ok: false,
-        error: validationError('Invalid timeControl configuration.'),
+        error: validationError(timeControlResult.message),
       };
     }
+    const timeControl = timeControlResult.value;
 
     const assignedColor: Color =
       preferredColor === 'random'

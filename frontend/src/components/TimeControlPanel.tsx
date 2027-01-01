@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   TIME_CONTROL_GROUPS,
   createSymmetricClockConfig,
@@ -17,6 +17,8 @@ interface TimeControlPanelProps {
   selectedClockConfig: LocalClockConfig;
   canChangeTimeControlNow: boolean;
   onSelectClockConfig: (config: LocalClockConfig) => void;
+  embedded?: boolean;
+  onValidationChange?: (isValid: boolean) => void;
 }
 
 const DEFAULT_CUSTOM_DRAFT: SideDraft = { min: '5', sec: '0', inc: '0' };
@@ -28,6 +30,8 @@ export function TimeControlPanel({
   selectedClockConfig,
   canChangeTimeControlNow,
   onSelectClockConfig,
+  embedded = false,
+  onValidationChange,
 }: TimeControlPanelProps) {
   const [isCustomOpen, setIsCustomOpen] = useState(
     selectedClockConfig.mode === 'custom',
@@ -44,6 +48,11 @@ export function TimeControlPanel({
     () => validateCustomDrafts(whiteDraft, blackDraft, sameForBoth),
     [whiteDraft, blackDraft, sameForBoth],
   );
+  const isTimeControlValid = !showCustomPanel || validation.ok;
+
+  useEffect(() => {
+    onValidationChange?.(isTimeControlValid);
+  }, [isTimeControlValid, onValidationChange]);
 
   const handlePresetClick = (
     preset: (typeof TIME_CONTROL_GROUPS)[number]['presets'][number],
@@ -130,11 +139,15 @@ export function TimeControlPanel({
     }
   };
 
-  return (
-    <section className="panel-card time-control-card" aria-label="Time control">
-      <div className="panel-card-header">
-        <h2 className="panel-card-title">Time Control</h2>
-      </div>
+  const content = (
+    <>
+      {embedded ? (
+        <span className="bot-setup-label">Time Control</span>
+      ) : (
+        <div className="panel-card-header">
+          <h2 className="panel-card-title">Time Control</h2>
+        </div>
+      )}
 
       <div className="time-control-groups">
         {TIME_CONTROL_GROUPS.map((group) => (
@@ -190,6 +203,16 @@ export function TimeControlPanel({
           onSideFieldChange={handleSideFieldChange}
         />
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="bot-setup-group time-control-embedded">{content}</div>;
+  }
+
+  return (
+    <section className="panel-card time-control-card" aria-label="Time control">
+      {content}
     </section>
   );
 }
