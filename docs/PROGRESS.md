@@ -4,10 +4,10 @@ Append-only log maintained by Main Orchestrator ONLY (concise English).
 Subagents must NOT edit this file directly; they report status to the Main Orchestrator.
 
 ## Current State
-- **Phase:** MS1 complete (awaiting user playtest & MS2 approval)
-- **Active Milestone:** None (MS1 DONE)
+- **Phase:** MS2.1 complete (awaiting user playtest & MS3 approval)
+- **Active Milestone:** None (MS2.1 DONE)
 - **Blockers:** None
-- **Next Step:** User playtests MS1 in browser and authorizes MS2 (Move History & Local Clock in `frontend/`)
+- **Next Step:** User playtests MS2.1 (Bullet & Custom asymmetric clocks) and authorizes MS3 (Play vs Bot with Stockfish `lite-single` WASM)
 
 ## Status Tags
 `PENDING` | `IN_PROGRESS` | `BLOCKED` | `REVIEW` | `DONE`
@@ -28,3 +28,9 @@ Subagents must NOT edit this file directly; they report status to the Main Orche
 | 2027-01-01 | MS1 | Main Orchestrator | User verified MS0 dev servers; delegated MS1 local 2-player hotseat UI to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
 | 2027-01-01 | MS1 | chess-frontend | Built Chess.com-inspired dark 3-column layout, `useLocalGame`, `ChessBoardView` (`react-chessboard` v5 `options` API), and `PromotionModal` | `frontend/src/*` | DONE |
 | 2027-01-01 | MS1 | Main Orchestrator | Inspected MS1 files against v5 API & contract; verified `frontend` `npm run build` passes (151ms, 0 errors) | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS2 | Main Orchestrator | User confirmed MS1 committed & pushed; delegated MS2 (move history, PGN export, local clock, undo) to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS2 | chess-frontend | Added `useChessClock`, `Clock`, `MoveList` (paired rows + PGN copy/download), single-side timeout draw check, and clock-snapshot `undoMove()` | `frontend/src/*` | DONE |
+| 2027-01-01 | MS2 | Main Orchestrator | Inspected MS2 files for timeout/undo/PGN safety; verified `frontend` `npm run build` passes (152ms, 0 errors) | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS2.1 | Main Orchestrator | Delegated Bullet presets (`1+0`, `1+1`, `2+1`) & Custom asymmetric White/Black time controls to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS2.1 | chess-frontend | Added `LocalClockConfig`, Bullet presets, `CustomTimeControl`, `TimeControlPanel`, per-side increments/undo, and asymmetric PGN tags | `frontend/src/*` | DONE |
+| 2027-01-01 | MS2.1 | Main Orchestrator | Inspected MS2.1 files, confirmed contract untouched, and verified `frontend` `npm run build` passes (132ms, 0 errors) | `docs/PROGRESS.md` | DONE |

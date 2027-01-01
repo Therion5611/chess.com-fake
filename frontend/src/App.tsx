@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChessBoardView, PromotionModal } from './components';
+import {
+  ChessBoardView,
+  Clock,
+  MoveList,
+  PromotionModal,
+  TimeControlPanel,
+} from './components';
+import { isUnlimitedClockConfig } from './hooks/useChessClock';
 import { useLocalGame } from './hooks/useLocalGame';
 import { checkHealth } from './services/apiClient';
 import type { Color, EndReason, GameResult, HealthResponse } from './types';
@@ -55,6 +62,19 @@ function formatGameStatus(
         detail: `${winner} delivered checkmate.`,
         tone: 'win',
       };
+    case 'timeout':
+      if (result === '1/2-1/2') {
+        return {
+          headline: 'Time Out — Draw (1/2-1/2)',
+          detail: 'Time expired, and opponent lacks sufficient mating material.',
+          tone: 'draw',
+        };
+      }
+      return {
+        headline: `Time Out — ${winner} wins (${result})`,
+        detail: `${result === '1-0' ? 'Black' : 'White'} ran out of time.`,
+        tone: 'win',
+      };
     case 'stalemate':
       return {
         headline: 'Stalemate — Draw (1/2-1/2)',
@@ -94,9 +114,25 @@ interface PlayerBarProps {
   isCheck: boolean;
   isFinished: boolean;
   result: GameResult;
+  remainingMs: number;
+  isUnlimited: boolean;
+  isClockActive: boolean;
+  isClockRunning: boolean;
+  isFlagged: boolean;
 }
 
-function PlayerBar({ color, isTurn, isCheck, isFinished, result }: PlayerBarProps) {
+function PlayerBar({
+  color,
+  isTurn,
+  isCheck,
+  isFinished,
+  result,
+  remainingMs,
+  isUnlimited,
+  isClockActive,
+  isClockRunning,
+  isFlagged,
+}: PlayerBarProps) {
   const label = color === 'w' ? 'White' : 'Black';
   const isWinner =
     isFinished && ((color === 'w' && result === '1-0') || (color === 'b' && result === '0-1'));
@@ -128,10 +164,15 @@ function PlayerBar({ color, isTurn, isCheck, isFinished, result }: PlayerBarProp
         </div>
       </div>
 
-      <div className="clock-slot" aria-label={`${label} clock placeholder`}>
-        <span className="clock-digits">--:--</span>
-        <span className="clock-note">No Clock</span>
-      </div>
+      <Clock
+        color={color}
+        remainingMs={remainingMs}
+        isUnlimited={isUnlimited}
+        isActive={isClockActive}
+        isRunning={isClockRunning}
+        isFinished={isFinished}
+        isFlagged={isFlagged}
+      />
     </div>
   );
 }
@@ -180,6 +221,7 @@ export function App() {
   const topColor: Color = game.orientation === 'white' ? 'b' : 'w';
   const bottomColor: Color = game.orientation === 'white' ? 'w' : 'b';
   const isBoardDisabled = game.status === 'finished' || game.pendingPromotion !== null;
+  const isUnlimited = isUnlimitedClockConfig(game.clock.activeClockConfig);
   const statusBanner = formatGameStatus(
     game.status,
     game.turn,
@@ -187,8 +229,29 @@ export function App() {
     game.result,
     game.endReason,
   );
-  const lastMoveRecord =
-    game.history.length > 0 ? game.history[game.history.length - 1] : null;
+
+  const timeControlHint =
+    game.status === 'finished'
+      ? 'Applies on New Game'
+      : game.history.length > 0
+        ? 'Locked until New Game'
+        : 'Select before move 1';
+
+  const getPlayerClockProps = (color: Color) => {
+    const remainingMs = color === 'w' ? game.clock.whiteMs : game.clock.blackMs;
+    const isClockActive =
+      game.clock.activeColor !== null
+        ? game.clock.activeColor === color
+        : game.turn === color && game.history.length === 0;
+
+    return {
+      remainingMs,
+      isUnlimited,
+      isClockActive,
+      isClockRunning: game.clock.running,
+      isFlagged: game.clock.flaggedColor === color,
+    };
+  };
 
   return (
     <div className="app-layout">
@@ -200,7 +263,7 @@ export function App() {
             </div>
             <div className="brand-text">
               <h1 className="brand-title">Chess Clone</h1>
-              <span className="brand-tag">MS1 · Local</span>
+              <span className="brand-tag">MS2.1 · Local</span>
             </div>
           </div>
 
@@ -250,6 +313,7 @@ export function App() {
             isCheck={game.isCheck}
             isFinished={game.status === 'finished'}
             result={game.result}
+            {...getPlayerClockProps(topColor)}
           />
 
           <ChessBoardView
@@ -272,6 +336,7 @@ export function App() {
             isCheck={game.isCheck}
             isFinished={game.status === 'finished'}
             result={game.result}
+            {...getPlayerClockProps(bottomColor)}
           />
         </div>
       </main>
@@ -296,35 +361,30 @@ export function App() {
           </div>
         )}
 
-        <section className="panel-card move-placeholder">
-          <div className="panel-card-header">
-            <h2 className="panel-card-title">Move History</h2>
-            <span className="move-counter">
-              {game.history.length} {game.history.length === 1 ? 'ply' : 'plies'}
-            </span>
-          </div>
+        <TimeControlPanel
+          selectedClockConfig={game.clock.selectedClockConfig}
+          canChangeTimeControlNow={game.canChangeTimeControlNow}
+          hint={timeControlHint}
+          onSelectClockConfig={game.selectClockConfig}
+        />
 
-          <div className="move-placeholder-body">
-            {lastMoveRecord ? (
-              <p className="last-move-summary">
-                Last move:{' '}
-                <strong>
-                  {lastMoveRecord.moveNumber}
-                  {lastMoveRecord.color === 'w' ? '.' : '...'} {lastMoveRecord.san}
-                </strong>
-              </p>
-            ) : (
-              <p className="last-move-summary">No moves played yet.</p>
-            )}
-            <p className="placeholder-note">
-              Paired move list, PGN export, and local clocks arrive in MS2.
-            </p>
-          </div>
-        </section>
+        <MoveList
+          history={game.history}
+          result={game.result}
+          clockConfig={game.clock.activeClockConfig}
+        />
 
-        <section className="panel-actions">
+        <section className="panel-actions panel-actions-3">
           <button type="button" className="btn-primary" onClick={game.resetGame}>
             New Game
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={game.undoMove}
+            disabled={!game.canUndo}
+          >
+            Undo
           </button>
           <button type="button" className="btn-secondary" onClick={game.flipBoard}>
             Flip Board
