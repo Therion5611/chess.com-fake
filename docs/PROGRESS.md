@@ -4,10 +4,10 @@ Append-only log maintained by Main Orchestrator ONLY (concise English).
 Subagents must NOT edit this file directly; they report status to the Main Orchestrator.
 
 ## Current State
-- **Phase:** MS0 complete (ready for MS1)
-- **Active Milestone:** None (MS0 DONE)
+- **Phase:** MS1 complete (awaiting user playtest & MS2 approval)
+- **Active Milestone:** None (MS1 DONE)
 - **Blockers:** None
-- **Next Step:** User reviews MS0 report and authorizes MS1 (Local 2-Player Hotseat in `frontend/`)
+- **Next Step:** User playtests MS1 in browser and authorizes MS2 (Move History & Local Clock in `frontend/`)
 
 ## Status Tags
 `PENDING` | `IN_PROGRESS` | `BLOCKED` | `REVIEW` | `DONE`
@@ -25,3 +25,6 @@ Subagents must NOT edit this file directly; they report status to the Main Orche
 | 2027-01-01 | MS0 | chess-backend | Scaffolded Express + TS + Socket.IO, JSON repository skeleton (`backend/data/games.json`), shared types, and `GET /api/health` | `backend/*` | DONE |
 | 2027-01-01 | MS0 | chess-frontend | Scaffolded React 19 + TS + Vite (port 5173, proxy to 3001), shared types, `apiClient.ts`, and landing shell | `frontend/*` | DONE |
 | 2027-01-01 | MS0 | Main Orchestrator | Verified contract alignment, `npm run build` in both `backend/` and `frontend/`, and `GET /api/health` -> `200 ok (json)` | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS1 | Main Orchestrator | User verified MS0 dev servers; delegated MS1 local 2-player hotseat UI to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS1 | chess-frontend | Built Chess.com-inspired dark 3-column layout, `useLocalGame`, `ChessBoardView` (`react-chessboard` v5 `options` API), and `PromotionModal` | `frontend/src/*` | DONE |
+| 2027-01-01 | MS1 | Main Orchestrator | Inspected MS1 files against v5 API & contract; verified `frontend` `npm run build` passes (151ms, 0 errors) | `docs/PROGRESS.md` | DONE |
