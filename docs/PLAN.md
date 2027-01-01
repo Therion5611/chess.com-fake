@@ -69,3 +69,24 @@ chess-clone/
 - **Stockfish multi-thread COOP/COEP trap:** Use `stockfish` **`lite-single`** build only.
 - **Windows `node-gyp` trap:** Use `node:sqlite` (Node >= 22.5) or JSON file repository behind `GameRepository` interface.
 - **Background tab timer throttling:** Online mode computes remaining time on the server using UTC timestamps (`lastMoveAt`).
+
+---
+
+## 6. UI & UX Rules (Apply Across All Modes & Milestones MS4–MS6)
+1. **Silent illegal moves:** Snap pieces back / ignore invalid board clicks or drags with **NO** `"Illegal move: ..."` banner. Reserve error alerts strictly for actionable system, network, or room errors (e.g., room not found/full, disconnect, engine load failure).
+2. **Clean headers & empty states:**
+   - **NO** `"Select before Play"` / `"Select before move 1"` helper labels on setup or time-control cards.
+   - **NO** `"0 plies"` / ply counter on Move History.
+   - **NO** `"No moves played yet."` placeholder text inside the empty move list box.
+3. **Clean `PlayerBar` & `Clock`:**
+   - **NO** `"Local Player"`, `"Playing White/Black"`, `"Stockfish WASM"`, `"Powered by..."`, `"Engine Ready"`, or `"Skill X"` labels in player-facing UI. (Keep GPL-3.0 attribution in code comments, `Copying.txt`, and `README.md`.)
+   - **NO** `• Turn` / `Turn` pill badge on `PlayerBar` (rely solely on the active green border/highlight on the bar and clock box).
+   - `Clock` displays **only time digits** (e.g., `02:33`, `0:09.4`) — **NO** `RUNNING`, `PAUSED`, or `READY` caption underneath; communicate active and low-time (`< 10s`) states via border/color styling.
+   - **Hide the `∞ / UNLIMITED` clock box completely** whenever No Clock / Unlimited is active (render clocks only for timed games).
+4. **Minimal status banners:**
+   - **NO** ongoing-turn/mode banners (`"White to move"`, `"You to move"`, `"Local 2-player hotseat mode"`, `"Play vs Stockfish bot."`).
+   - **NO** Check banner AND **NO** Check text badge on `PlayerBar` (keep **only** the red square highlight on the checked king).
+   - Render status banners **only** on game-over results (`Checkmate`, `Draw`, `Stalemate`, `Timeout`, `Resignation`, `Abandoned`, etc.) or actionable system/room errors.
+5. **Explicit setup & bot naming:**
+   - Use an explicit `setup` -> `playing` -> `finished` flow (`Play` -> `New Game`) where applicable (allowing White to start directly on move 1 in Local/Bot).
+   - Display bot name concisely as `Stockfish (<elo>)` with inline `Thinking...` / `Starting...` only while computing.

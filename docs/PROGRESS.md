@@ -4,10 +4,10 @@ Append-only log maintained by Main Orchestrator ONLY (concise English).
 Subagents must NOT edit this file directly; they report status to the Main Orchestrator.
 
 ## Current State
-- **Phase:** MS2.1 complete (awaiting user playtest & MS3 approval)
-- **Active Milestone:** None (MS2.1 DONE)
+- **Phase:** MS4 complete (awaiting user 2-tab playtest & MS5 approval)
+- **Active Milestone:** None (MS4 DONE + Unified UI & UX Rules applied)
 - **Blockers:** None
-- **Next Step:** User playtests MS2.1 (Bullet & Custom asymmetric clocks) and authorizes MS3 (Play vs Bot with Stockfish `lite-single` WASM)
+- **Next Step:** User playtests MS4 Online (2 tabs) + unified Local/Bot UI, then authorizes MS5 (Save & Replay Finished Games)
 
 ## Status Tags
 `PENDING` | `IN_PROGRESS` | `BLOCKED` | `REVIEW` | `DONE`
@@ -34,3 +34,13 @@ Subagents must NOT edit this file directly; they report status to the Main Orche
 | 2027-01-01 | MS2.1 | Main Orchestrator | Delegated Bullet presets (`1+0`, `1+1`, `2+1`) & Custom asymmetric White/Black time controls to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
 | 2027-01-01 | MS2.1 | chess-frontend | Added `LocalClockConfig`, Bullet presets, `CustomTimeControl`, `TimeControlPanel`, per-side increments/undo, and asymmetric PGN tags | `frontend/src/*` | DONE |
 | 2027-01-01 | MS2.1 | Main Orchestrator | Inspected MS2.1 files, confirmed contract untouched, and verified `frontend` `npm run build` passes (132ms, 0 errors) | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS3 | Main Orchestrator | User confirmed MS2 & MS2.1 committed & pushed; delegated Play vs Bot (Stockfish `lite-single` WASM) to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS3 | chess-frontend | Installed `stockfish@19.0.2`, added `copy-stockfish.mjs` (`predev`/`prebuild`), `stockfishService.ts` (idle-drain + gen token), `useStockfish`, `useBotGame`, and Bot UI | `frontend/*` | DONE |
+| 2027-01-01 | MS3 | Main Orchestrator | Inspected MS3 files, verified `prebuild` copy script + `npm run build` (239ms, 0 errors), confirmed `public/stockfish/` gitignored & contract untouched | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS3.1 | Main Orchestrator | Delegated Bot mode UX polish (setup phase + `Play` button, Elo 100–2000 slider w/ two-band calibration, cleaner PlayerBar & banners) to `chess-frontend` | `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS3.1 | chess-frontend | Added `setup`/`playing`/`finished` phases, `100-2000` step `50` Elo slider (two-band Stockfish 19 calibration), `Stockfish (<elo>)` naming, clean `PlayerBar`, and removed active-play/Check banners | `frontend/src/*` | DONE |
+| 2027-01-01 | MS3.1 | Main Orchestrator | Inspected MS3.1 files, verified `frontend` `npm run build` passes (189ms, 0 errors) & contract untouched | `docs/PROGRESS.md` | DONE |
+| 2027-01-01 | MS4 | Main Orchestrator | Added UI & UX Rules section to `docs/PLAN.md`; delegated MS4 backend to `chess-backend` and unified UI polish + MS4 frontend to `chess-frontend` | `docs/PLAN.md`, `backend/`, `frontend/`, `docs/PROGRESS.md` | IN_PROGRESS |
+| 2027-01-01 | MS4 | chess-backend | Built `gameSession.ts`, `roomManager.ts`, `socketHandler.ts` (6-char codes, authoritative `chess.js` + UTC clock, 60s reconnect grace, resign/draw/rematch) + smoke tests | `backend/src/*` | DONE |
+| 2027-01-01 | MS4 | chess-frontend | Applied unified UI & UX Rules across Local/Bot/shared components and built Online mode (`socketClient.ts`, `useOnlineGame.ts`, `RoomLobby`, `OnlineGameView`, `sessionStorage`) | `frontend/src/*` | DONE |
+| 2027-01-01 | MS4 | Main Orchestrator | Inspected key files, verified `backend` build + `/api/health` (port 3099) and `frontend` build (196ms, 0 errors); contract untouched | `docs/PROGRESS.md` | DONE |

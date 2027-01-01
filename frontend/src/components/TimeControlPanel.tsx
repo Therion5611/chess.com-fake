@@ -16,7 +16,6 @@ import {
 interface TimeControlPanelProps {
   selectedClockConfig: LocalClockConfig;
   canChangeTimeControlNow: boolean;
-  hint: string;
   onSelectClockConfig: (config: LocalClockConfig) => void;
 }
 
@@ -28,7 +27,6 @@ const DEFAULT_CUSTOM_DRAFT: SideDraft = { min: '5', sec: '0', inc: '0' };
 export function TimeControlPanel({
   selectedClockConfig,
   canChangeTimeControlNow,
-  hint,
   onSelectClockConfig,
 }: TimeControlPanelProps) {
   const [isCustomOpen, setIsCustomOpen] = useState(
@@ -136,7 +134,6 @@ export function TimeControlPanel({
     <section className="panel-card time-control-card" aria-label="Time control">
       <div className="panel-card-header">
         <h2 className="panel-card-title">Time Control</h2>
-        <span className="time-control-hint">{hint}</span>
       </div>
 
       <div className="time-control-groups">

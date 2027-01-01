@@ -11,6 +11,10 @@ interface MoveListProps {
   history: MoveRecord[];
   result: GameResult;
   clockConfig: LocalClockConfig;
+  whiteName?: string;
+  blackName?: string;
+  eventName?: string;
+  filePrefix?: string;
 }
 
 interface MovePairRow {
@@ -64,8 +68,17 @@ export function buildExportPgn(
   result: GameResult,
   clockConfig: LocalClockConfig,
   date: Date = new Date(),
+  options: {
+    whiteName?: string;
+    blackName?: string;
+    eventName?: string;
+  } = {},
 ): string {
   const { pgnDate } = formatDateParts(date);
+  const whiteName = options.whiteName ?? 'White';
+  const blackName = options.blackName ?? 'Black';
+  const eventName = options.eventName ?? 'Local Game';
+
   const timeControlHeaders = isUnlimitedClockConfig(clockConfig)
     ? ['[TimeControl "-"]']
     : isSymmetricClockConfig(clockConfig)
@@ -77,12 +90,12 @@ export function buildExportPgn(
         ];
 
   const headers = [
-    '[Event "Local Game"]',
+    `[Event "${eventName}"]`,
     '[Site "Chess Clone"]',
     `[Date "${pgnDate}"]`,
     '[Round "-"]',
-    '[White "White"]',
-    '[Black "Black"]',
+    `[White "${whiteName}"]`,
+    `[Black "${blackName}"]`,
     `[Result "${result}"]`,
     ...timeControlHeaders,
   ];
@@ -133,7 +146,15 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 /**
  * Scrollable paired move history list with PGN copy and download actions.
  */
-export function MoveList({ history, result, clockConfig }: MoveListProps) {
+export function MoveList({
+  history,
+  result,
+  clockConfig,
+  whiteName = 'White',
+  blackName = 'Black',
+  eventName = 'Local Game',
+  filePrefix = 'chess-local',
+}: MoveListProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -175,7 +196,11 @@ export function MoveList({ history, result, clockConfig }: MoveListProps) {
     if (!hasMoves) {
       return;
     }
-    const pgnText = buildExportPgn(history, result, clockConfig);
+    const pgnText = buildExportPgn(history, result, clockConfig, new Date(), {
+      whiteName,
+      blackName,
+      eventName,
+    });
     const copied = await copyTextToClipboard(pgnText);
     setCopyFeedback(copied ? 'copied' : 'failed');
     scheduleFeedbackReset();
@@ -187,13 +212,17 @@ export function MoveList({ history, result, clockConfig }: MoveListProps) {
     }
     const now = new Date();
     const { isoDate } = formatDateParts(now);
-    const pgnText = buildExportPgn(history, result, clockConfig, now);
+    const pgnText = buildExportPgn(history, result, clockConfig, now, {
+      whiteName,
+      blackName,
+      eventName,
+    });
     const blob = new Blob([pgnText], { type: 'application/x-chess-pgn;charset=utf-8' });
     const url = URL.createObjectURL(blob);
 
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `chess-local-${isoDate}.pgn`;
+    anchor.download = `${filePrefix}-${isoDate}.pgn`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -204,15 +233,10 @@ export function MoveList({ history, result, clockConfig }: MoveListProps) {
     <section className="panel-card move-history-card" aria-label="Move history">
       <div className="panel-card-header">
         <h2 className="panel-card-title">Move History</h2>
-        <span className="move-counter">
-          {history.length} {history.length === 1 ? 'ply' : 'plies'}
-        </span>
       </div>
 
       <div ref={scrollContainerRef} className="move-list-scroll">
-        {rows.length === 0 ? (
-          <p className="move-list-empty">No moves played yet.</p>
-        ) : (
+        {rows.length > 0 && (
           <ol className="move-list-rows">
             {rows.map((row) => (
               <li key={row.moveNumber} className="move-row">

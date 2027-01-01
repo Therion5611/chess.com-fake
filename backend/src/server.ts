@@ -3,6 +3,8 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { healthRouter } from './routes/health.js';
+import { RoomManager } from './rooms/roomManager.js';
+import { registerSocketHandlers } from './socket/socketHandler.js';
 import { JsonGameRepository } from './storage/gameRepository.js';
 import type {
   ApiErrorResponse,
@@ -70,7 +72,7 @@ app.use(
 
 const httpServer = http.createServer(app);
 
-// Attach Socket.IO with matching CORS configuration (handlers added in MS4)
+// Attach Socket.IO with matching CORS configuration
 export const io = new SocketIOServer<ClientToServerEvents, ServerToClientEvents>(
   httpServer,
   {
@@ -81,8 +83,23 @@ export const io = new SocketIOServer<ClientToServerEvents, ServerToClientEvents>
   }
 );
 
+export const roomManager = new RoomManager();
+registerSocketHandlers(io, roomManager);
+
 httpServer.listen(port, () => {
   console.log(
     `Chess backend listening on http://localhost:${port} (storage: json)`
   );
 });
+
+function shutdown(): void {
+  roomManager.dispose();
+  io.close(() => {
+    httpServer.close(() => {
+      process.exit(0);
+    });
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

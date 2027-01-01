@@ -1,6 +1,12 @@
+export { BotGameView } from './BotGameView';
+export { BotSetupPanel } from './BotSetupPanel';
 export { ChessBoardView } from './ChessBoardView';
 export { Clock } from './Clock';
 export { CustomTimeControl } from './CustomTimeControl';
+export { LocalGameView } from './LocalGameView';
 export { MoveList } from './MoveList';
+export { OnlineGameView } from './OnlineGameView';
+export { PlayerBar } from './PlayerBar';
 export { PromotionModal } from './PromotionModal';
+export { RoomLobby } from './RoomLobby';
 export { TimeControlPanel } from './TimeControlPanel';

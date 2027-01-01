@@ -5,6 +5,7 @@ import type {
   EndReason,
   GameResult,
   GameStatus,
+  MoveInput,
   MoveRecord,
   PromotionPiece,
 } from '../types';
@@ -53,6 +54,25 @@ export interface LocalClockView {
   selectedClockConfig: LocalClockConfig;
 }
 
+export interface UseLocalGameOptions {
+  /** Locks human board interaction (e.g. during bot's turn). */
+  boardLocked?: boolean;
+  /** Restricts board interaction to a single color (e.g. human side in Bot mode). */
+  allowedColor?: Color | null;
+  /** Number of plies popped per undo (1 in local hotseat, 2 in bot mode). */
+  undoPlies?: number;
+  /** Optional override for whether Undo is currently enabled. */
+  canUndoOverride?: boolean;
+  /** Initial board orientation. */
+  initialOrientation?: 'white' | 'black';
+  /** Invoked before undo executes (e.g. to stop an active bot search). */
+  onBeforeUndo?: () => void;
+  /** Invoked before reset executes (e.g. to stop an active bot search). */
+  onBeforeReset?: () => void;
+  /** Invoked immediately when a game transitions to finished (including timeout). */
+  onGameFinished?: () => void;
+}
+
 export interface UseLocalGameResult extends GameSnapshot {
   orientation: 'white' | 'black';
   selectedSquare: string | null;
@@ -65,11 +85,13 @@ export interface UseLocalGameResult extends GameSnapshot {
   handleSquareClick: (square: string) => void;
   handlePieceDrag: (square: string | null) => void;
   handlePieceDrop: (sourceSquare: string, targetSquare: string | null) => boolean;
+  applyExternalMove: (move: MoveInput) => boolean;
   confirmPromotion: (piece: PromotionPiece) => void;
   cancelPromotion: () => void;
   selectClockConfig: (config: LocalClockConfig) => void;
   undoMove: () => void;
   flipBoard: () => void;
+  setBoardOrientation: (orientation: 'white' | 'black') => void;
   resetGame: () => void;
   clearError: () => void;
 }
@@ -182,9 +204,24 @@ function toLegalTargetMap(moves: Move[]): Record<string, LegalTargetInfo> {
 }
 
 /**
- * Manages a local 2-player hotseat chess game backed by chess.js and a local clock.
+ * Manages a local chess game backed by chess.js and a local clock.
+ * Supports both 2-player hotseat and external-opponent (Bot) modes via options.
  */
-export function useLocalGame(): UseLocalGameResult {
+export function useLocalGame(options: UseLocalGameOptions = {}): UseLocalGameResult {
+  const {
+    boardLocked = false,
+    allowedColor = null,
+    undoPlies = 1,
+    canUndoOverride,
+    initialOrientation = 'white',
+    onBeforeUndo,
+    onBeforeReset,
+    onGameFinished,
+  } = options;
+
+  const onGameFinishedRef = useRef(onGameFinished);
+  onGameFinishedRef.current = onGameFinished;
+
   const gameRef = useRef<Chess>(new Chess());
   const historyRef = useRef<MoveRecord[]>([]);
   const clockSnapshotsRef = useRef<ClockSnapshot[]>([]);
@@ -199,7 +236,7 @@ export function useLocalGame(): UseLocalGameResult {
   const [activeClockConfig, setActiveClockConfig] =
     useState<LocalClockConfig>(DEFAULT_CLOCK_CONFIG);
 
-  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const [orientation, setOrientation] = useState<'white' | 'black'>(initialOrientation);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalTargetSquares, setLegalTargetSquares] = useState<
     Record<string, LegalTargetInfo>
@@ -232,6 +269,7 @@ export function useLocalGame(): UseLocalGameResult {
       result,
       endReason: 'timeout',
     }));
+    onGameFinishedRef.current?.();
   }, []);
 
   const clock = useChessClock({
@@ -303,12 +341,14 @@ export function useLocalGame(): UseLocalGameResult {
         setLegalTargetSquares({});
         setPendingPromotion(null);
         setErrorMessage(null);
+        if (nextSnapshot.status === 'finished') {
+          onGameFinishedRef.current?.();
+        }
         return true;
       } catch {
         setSelectedSquare(null);
         setLegalTargetSquares({});
         setPendingPromotion(null);
-        setErrorMessage(`Illegal move: ${from} to ${to}.`);
         return false;
       }
     },
@@ -334,7 +374,6 @@ export function useLocalGame(): UseLocalGameResult {
       if (matchingMoves.length === 0) {
         setSelectedSquare(null);
         setLegalTargetSquares({});
-        setErrorMessage(`Illegal move: ${from} to ${to}.`);
         return false;
       }
 
@@ -358,7 +397,12 @@ export function useLocalGame(): UseLocalGameResult {
 
   const handleSquareClick = useCallback(
     (square: string) => {
-      if (snapshot.status === 'finished' || pendingPromotion !== null) {
+      if (
+        boardLocked ||
+        snapshot.status === 'finished' ||
+        pendingPromotion !== null ||
+        (allowedColor !== null && gameRef.current.turn() !== allowedColor)
+      ) {
         return;
       }
 
@@ -397,10 +441,11 @@ export function useLocalGame(): UseLocalGameResult {
 
       setSelectedSquare(null);
       setLegalTargetSquares({});
-      setErrorMessage(`Illegal move: ${selectedSquare} to ${square}.`);
     },
     [
+      allowedColor,
       attemptMove,
+      boardLocked,
       clearSelection,
       legalTargetSquares,
       pendingPromotion,
@@ -412,7 +457,13 @@ export function useLocalGame(): UseLocalGameResult {
 
   const handlePieceDrag = useCallback(
     (square: string | null) => {
-      if (!square || snapshot.status === 'finished' || pendingPromotion !== null) {
+      if (
+        !square ||
+        boardLocked ||
+        snapshot.status === 'finished' ||
+        pendingPromotion !== null ||
+        (allowedColor !== null && gameRef.current.turn() !== allowedColor)
+      ) {
         return;
       }
 
@@ -426,12 +477,17 @@ export function useLocalGame(): UseLocalGameResult {
         // Ignore invalid square identifier.
       }
     },
-    [pendingPromotion, selectPieceSquare, snapshot.status],
+    [allowedColor, boardLocked, pendingPromotion, selectPieceSquare, snapshot.status],
   );
 
   const handlePieceDrop = useCallback(
     (sourceSquare: string, targetSquare: string | null): boolean => {
-      if (snapshot.status === 'finished' || pendingPromotion !== null) {
+      if (
+        boardLocked ||
+        snapshot.status === 'finished' ||
+        pendingPromotion !== null ||
+        (allowedColor !== null && gameRef.current.turn() !== allowedColor)
+      ) {
         return false;
       }
 
@@ -442,17 +498,31 @@ export function useLocalGame(): UseLocalGameResult {
 
       return attemptMove(sourceSquare, targetSquare);
     },
-    [attemptMove, clearSelection, pendingPromotion, snapshot.status],
+    [
+      allowedColor,
+      attemptMove,
+      boardLocked,
+      clearSelection,
+      pendingPromotion,
+      snapshot.status,
+    ],
+  );
+
+  const applyExternalMove = useCallback(
+    (move: MoveInput): boolean => {
+      return executeMove(move.from, move.to, move.promotion);
+    },
+    [executeMove],
   );
 
   const confirmPromotion = useCallback(
     (piece: PromotionPiece) => {
-      if (!pendingPromotion) {
+      if (boardLocked || !pendingPromotion) {
         return;
       }
       executeMove(pendingPromotion.from, pendingPromotion.to, piece);
     },
-    [executeMove, pendingPromotion],
+    [boardLocked, executeMove, pendingPromotion],
   );
 
   const cancelPromotion = useCallback(() => {
@@ -478,25 +548,30 @@ export function useLocalGame(): UseLocalGameResult {
   );
 
   const undoMove = useCallback(() => {
+    const plies = Math.max(1, undoPlies);
     if (
-      historyRef.current.length === 0 ||
+      historyRef.current.length < plies ||
       statusRef.current === 'finished' ||
       pendingPromotion !== null
     ) {
       return;
     }
 
+    onBeforeUndo?.();
+
     const game = gameRef.current;
     try {
-      const undone = game.undo();
-      if (!undone) {
-        return;
+      for (let i = 0; i < plies; i += 1) {
+        const undone = game.undo();
+        if (!undone) {
+          return;
+        }
       }
     } catch {
       return;
     }
 
-    const nextHistory = historyRef.current.slice(0, -1);
+    const nextHistory = historyRef.current.slice(0, -plies);
     historyRef.current = nextHistory;
 
     const prevRecord = nextHistory[nextHistory.length - 1];
@@ -515,19 +590,28 @@ export function useLocalGame(): UseLocalGameResult {
     setPendingPromotion(null);
     setErrorMessage(null);
 
-    const restoredClock = clockSnapshotsRef.current.pop();
+    let restoredClock: ClockSnapshot | undefined;
+    for (let i = 0; i < plies; i += 1) {
+      restoredClock = clockSnapshotsRef.current.pop();
+    }
     if (restoredClock) {
       clock.restoreSnapshot(restoredClock);
     } else {
       clock.resetClock(activeClockConfig);
     }
-  }, [activeClockConfig, clock, pendingPromotion]);
+  }, [activeClockConfig, clock, onBeforeUndo, pendingPromotion, undoPlies]);
 
   const flipBoard = useCallback(() => {
     setOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
   }, []);
 
+  const setBoardOrientation = useCallback((nextOrientation: 'white' | 'black') => {
+    setOrientation(nextOrientation);
+  }, []);
+
   const resetGame = useCallback(() => {
+    onBeforeReset?.();
+
     const freshGame = new Chess();
     gameRef.current = freshGame;
     historyRef.current = [];
@@ -542,16 +626,18 @@ export function useLocalGame(): UseLocalGameResult {
     setLegalTargetSquares({});
     setPendingPromotion(null);
     setErrorMessage(null);
-  }, [clock, selectedClockConfig]);
+  }, [clock, onBeforeReset, selectedClockConfig]);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
   }, []);
 
   const canUndo =
-    snapshot.history.length > 0 &&
-    snapshot.status !== 'finished' &&
-    pendingPromotion === null;
+    canUndoOverride !== undefined
+      ? canUndoOverride && pendingPromotion === null
+      : snapshot.history.length >= Math.max(1, undoPlies) &&
+        snapshot.status !== 'finished' &&
+        pendingPromotion === null;
 
   const canChangeTimeControlNow =
     snapshot.history.length === 0 || snapshot.status === 'finished';
@@ -577,11 +663,13 @@ export function useLocalGame(): UseLocalGameResult {
     handleSquareClick,
     handlePieceDrag,
     handlePieceDrop,
+    applyExternalMove,
     confirmPromotion,
     cancelPromotion,
     selectClockConfig,
     undoMove,
     flipBoard,
+    setBoardOrientation,
     resetGame,
     clearError,
   };

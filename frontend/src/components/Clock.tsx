@@ -31,7 +31,8 @@ export function formatClockMs(ms: number): string {
 }
 
 /**
- * Player clock display supporting unlimited mode, MM:SS, sub-10s tenths, and flag-fall state.
+ * Player clock display supporting MM:SS, sub-10s tenths, and flag-fall state.
+ * Renders digits only; active, low-time, and flagged states are conveyed via styling.
  */
 export function Clock({
   color,
@@ -42,19 +43,11 @@ export function Clock({
   isFinished,
   isFlagged,
 }: ClockProps) {
-  const playerLabel = color === 'w' ? 'White' : 'Black';
-
   if (isUnlimited) {
-    return (
-      <div className="clock-slot is-unlimited" aria-label={`${playerLabel} clock: Unlimited`}>
-        <span className="clock-digits" aria-hidden="true">
-          &infin;
-        </span>
-        <span className="clock-note">Unlimited</span>
-      </div>
-    );
+    return null;
   }
 
+  const playerLabel = color === 'w' ? 'White' : 'Black';
   const clampedMs = Math.max(0, remainingMs);
   const formatted = formatClockMs(clampedMs);
   const isTimedOut = isFlagged || clampedMs <= 0;
@@ -76,21 +69,12 @@ export function Clock({
     }
   }
 
-  const statusNote = isTimedOut
-    ? 'Time Out'
-    : isTicking
-      ? 'Running'
-      : isActive && !isFinished
-        ? 'Ready'
-        : 'Paused';
-
   return (
     <div
       className={classNames.join(' ')}
       aria-label={`${playerLabel} clock: ${formatted}`}
     >
       <span className="clock-digits">{formatted}</span>
-      <span className="clock-note">{statusNote}</span>
     </div>
   );
 }
